@@ -234,7 +234,15 @@ public class CardCompendium implements PostUpdateSubscriber {
         }
     }
 
+    /** Garden (or any other mod) can invalidate the cached live card wall. */
+    public static void invalidateData() {
+        dataBuilt = false;
+    }
+
     private static void open() {
+        // The live CardLibrary can change between runs (Garden installs MutantCards
+        // under the original cardID), so rebuild the wall every time it opens.
+        invalidateData();
         buildData();
         if (COLORS.isEmpty()) {
             return;
@@ -316,6 +324,7 @@ public class CardCompendium implements PostUpdateSubscriber {
             return;
         }
         dataBuilt = true;
+        GROUPS.clear();
 
         Map<AbstractCard.CardColor, List<AbstractCard>> byColor =
                 new HashMap<AbstractCard.CardColor, List<AbstractCard>>();
