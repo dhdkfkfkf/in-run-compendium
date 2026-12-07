@@ -239,6 +239,18 @@ public class CardCompendium implements PostUpdateSubscriber {
         if (COLORS.isEmpty()) {
             return;
         }
+
+        // 原版顶栏「牌组」按钮在奖励界面里打开时，会先 AbstractDungeon.closeCurrentScreen()：
+        // 让原版收起/重开奖励界面、复位 proceed / cancel 与 overlay，再让牌组界面接管屏幕。
+        // 我们直接抢 MASTER_DECK_VIEW 的话，奖励界面不会被正常关掉，奖励界面和卡墙会在同一帧
+        // 一起渲染并争用 overlay 状态——玩家报告的「图鉴开着时战利品弹出闪退」就是这个。
+        AbstractDungeon.CurrentScreen origin = AbstractDungeon.screen;
+        if (origin == AbstractDungeon.CurrentScreen.COMBAT_REWARD
+                && AbstractDungeon.currMapNode != null
+                && AbstractDungeon.getCurrRoom() != null) {
+            AbstractDungeon.closeCurrentScreen();
+        }
+
         wantOpen = true;
         updateLayout();
         buildWidgets();
@@ -261,9 +273,10 @@ public class CardCompendium implements PostUpdateSubscriber {
         updateHeader();
 
         // 和原版牌组界面 MasterDeckViewScreen.open() 一样接管屏幕
-        if (AbstractDungeon.screen != AbstractDungeon.CurrentScreen.NONE
-                && AbstractDungeon.screen != AbstractDungeon.CurrentScreen.MASTER_DECK_VIEW) {
-            AbstractDungeon.previousScreen = AbstractDungeon.screen;
+        if (origin != null
+                && origin != AbstractDungeon.CurrentScreen.NONE
+                && origin != AbstractDungeon.CurrentScreen.MASTER_DECK_VIEW) {
+            AbstractDungeon.previousScreen = origin;
         }
         AbstractDungeon.screen = AbstractDungeon.CurrentScreen.MASTER_DECK_VIEW;
         AbstractDungeon.isScreenUp = true;
@@ -299,7 +312,8 @@ public class CardCompendium implements PostUpdateSubscriber {
     }
 
     private static void abandon() {
-        if (AbstractDungeon.screen == AbstractDungeon.CurrentScreen.MASTER_DECK_VIEW) {
+        AbstractDungeon.CurrentScreen screen = AbstractDungeon.screen;
+        if (screen == AbstractDungeon.CurrentScreen.MASTER_DECK_VIEW) {
             close();
             return;
         }
@@ -307,6 +321,12 @@ public class CardCompendium implements PostUpdateSubscriber {
         grabbedScreen = false;
         hoveredCard = null;
         clickStartedCard = null;
+
+        if (screen == AbstractDungeon.CurrentScreen.COMBAT_REWARD) {
+            // 图鉴开着时别的 mod 弹出了战利品界面：把我们留下的「返回」收掉，
+            // 否则它会和奖励界面的 proceed 按钮叠在一起（原版奖励界面不用 cancel）。
+            AbstractDungeon.overlayMenu.cancelButton.hide();
+        }
     }
 
     // ---- 数据 ----
@@ -644,7 +664,12 @@ public class CardCompendium implements PostUpdateSubscriber {
 
     /** 由补丁在 {@code TopPanel.render} 之前调用：卡墙压在顶栏下面，原版 tooltip 才盖得住。 */
     public static void renderPage(SpriteBatch sb) {
-        if (!wantOpen || sortButtons == null || currentGroup == null) {
+        // 只在我们真正占着 MASTER_DECK_VIEW 时画。奖励界面在「更新之后、下一次 PostUpdate
+        // 之前」抢走屏幕的那一帧，wantOpen 还来不及清掉；如果不挡住，卡墙会和奖励界面
+        // 在同一帧一起画，正是渲染冲突的来源。
+        if (!wantOpen
+                || AbstractDungeon.screen != AbstractDungeon.CurrentScreen.MASTER_DECK_VIEW
+                || sortButtons == null || currentGroup == null) {
             return;
         }
         updateLayout();
